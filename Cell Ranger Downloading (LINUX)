@@ -1,0 +1,8 @@
+Cell Ranger
+
+First, download and unpack the 10x Genomics Cloud CLI
+Download the 10x Genomics Cloud CLI for your OS and unpack it to a convenient location. Your home directory is a good default location.
+
+If you’re on a Linux system, use the command below to download
+
+env -u http_proxy -u https_proxy curl -fL -o txg-linux-v3.0.1.tar.gz "https://cf.10xgenomics.com/cloud-cli/v3.0.1/txg-linux-v3.0.1.tar.gz"
