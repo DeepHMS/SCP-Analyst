@@ -55,6 +55,27 @@ def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp,
     fig.update_layout(title=title, xaxis_title=x_col, yaxis_title=y_col, template="plotly_white")
     return fig
 
+def plot_umap_continuous(df_plot, x_col, y_col, primary_grp, primary_colors, expression_col, title, alpha, marker_size, border_size):
+    """Generates a UMAP scatter plot continuously colored by feature expression."""
+    fig = go.Figure()
+    line_colors = [primary_colors.get(pg, '#000000') for pg in df_plot[primary_grp]] if primary_grp != "Nil" else '#000000'
+
+    fig.add_trace(go.Scatter(
+        x=df_plot[x_col], y=df_plot[y_col], mode='markers', opacity=alpha,
+        marker=dict(
+            color=df_plot[expression_col],
+            colorscale='Viridis',
+            showscale=True,
+            line=dict(color=line_colors, width=border_size),
+            size=marker_size,
+            colorbar=dict(title="Log2 Expr")
+        ),
+        text=df_plot['Sample_ID'],
+        hovertemplate="<b>%{text}</b><br>Expr: %{marker.color:.2f}<extra></extra>"
+    ))
+    fig.update_layout(title=title, xaxis_title=x_col, yaxis_title=y_col, template="plotly_white")
+    return fig
+
 def plot_sample_boxes(data_matrix, meta_filt, primary_grp, secondary_grp, primary_colors, secondary_colors, title):
     """Plots sample-wise distributions. Border = Primary, Fill = Secondary."""
     log_data = np.log2(data_matrix + 1)
@@ -124,6 +145,7 @@ if 'df_norm' not in st.session_state: st.session_state.df_norm = None
 
 if 'current_primary' not in st.session_state: st.session_state.current_primary = "Nil"
 if 'current_filter' not in st.session_state: st.session_state.current_filter = "All"
+if 'outlier_history' not in st.session_state: st.session_state.outlier_history = []
 
 # ==========================================
 # SIDEBAR SETUP
@@ -158,6 +180,7 @@ if data_file and meta_file:
                 st.session_state.meta = meta
                 st.session_state.df_filtered = df.copy()
                 st.session_state.meta_filtered = meta.copy()
+                st.session_state.outlier_history = []
             else:
                 st.sidebar.error("Sample mismatch. Check dataset/metadata.")
 
@@ -178,6 +201,7 @@ if st.session_state.meta is not None:
     if primary_group != st.session_state.current_primary or primary_filter != st.session_state.current_filter:
         st.session_state.current_primary = primary_group
         st.session_state.current_filter = primary_filter
+        st.session_state.outlier_history = [] # Reset history on filter change
         
         if primary_filter != "All":
             valid_samples = meta[meta[primary_group] == primary_filter]['Experiment_Name'].tolist()
@@ -215,6 +239,19 @@ if st.session_state.meta is not None:
 # ==========================================
 st.title("Single Cell Proteomics Analyst (SCP-Analyst)")
 
+st.markdown("""
+<div style='text-align: justify;'>
+Single-cell transcriptomics has revolutionized the study of biological systems at cellular resolution, providing unprecedented insights into cellular heterogeneity and function. However, transcriptomic data offer only a partial view of cellular biology. Single-cell proteomics (SCP) has emerged as a powerful complementary approach, enabling the direct measurement of proteins—the primary functional molecules within cells. Despite its immense potential, SCP data analysis remains challenging due to the need for streamlined, high-throughput, and user-friendly analytical workflows.
+<br><br>
+SCP-Analyst is a robust and rapid analysis platform designed to simplify single-cell proteomics data processing. It accepts minimally modified output files from DIA-NN and FragPipe, allowing researchers to seamlessly perform quality assessment, outlier detection, data preprocessing, missing value imputation, normalization, multi-group analysis, dimensionality reduction using UMAP, and clustering within a single framework. By integrating these essential analytical steps, SCP-Analyst accelerates the transition from raw proteomics data to meaningful biological insights.
+</div>
+<br>
+<div style="font-size: 0.85em; color: gray;">
+SCP-Analyst has been developed and is maintained by <a href="https://www.linkedin.com/in/deeptarup-biswas-039825178/" target="_blank">Dr. Deeptarup Biswas</a> at the FM Kirby Neurobiology Center, Boston Children's Hospital, and Harvard Medical School, USA. For inquiries, please contact Deeptarup.Biswas@childrens.harvard.edu. More information is available on <a href="https://www.linkedin.com/in/deeptarup-biswas-039825178/" target="_blank">Dr. Deeptarup Biswas' LinkedIn profile</a>.
+</div>
+""", unsafe_allow_html=True)
+st.divider()
+
 # --- Section 1: Summary ---
 if st.session_state.step >= 1 and st.session_state.df_raw is not None:
     st.header("1. Data Summary")
@@ -236,7 +273,8 @@ if st.session_state.step >= 2:
         * **Variances:** The percentage shown on the axes indicates how much of the dataset's total variation is explained by that principal component.
         """)
         
-    print_metrics(get_numeric_df(st.session_state.df_filtered))
+    df_num = get_numeric_df(st.session_state.df_filtered)
+    meta_filt = st.session_state.meta_filtered
     
     col1, col2 = st.columns([1, 1])
     with col1:
@@ -246,9 +284,6 @@ if st.session_state.step >= 2:
         marker_size = u2.slider("Marker Size", 4, 30, 12, key="pca_msize")
         border_size = u3.slider("Marker Border Size", 0, 8, 2, key="pca_bsize")
 
-        df_num = get_numeric_df(st.session_state.df_filtered)
-        meta_filt = st.session_state.meta_filtered
-        
         if df_num.shape[1] > 2:
             df_pca_input = temp_impute_for_dr(df_num).T
             pca = PCA(n_components=2)
@@ -268,21 +303,65 @@ if st.session_state.step >= 2:
 
     with col2:
         st.subheader("Remove Outliers")
-        outlier_text = st.text_area("Enter Sample_IDs to remove (one per line):")
-        min_proteins = st.number_input("Remove samples with < X proteins:", min_value=0, value=0)
+        
+        # Base count calculation for status logging
+        if st.session_state.current_filter != "All":
+            valid_samples = st.session_state.meta[st.session_state.meta[primary_group] == st.session_state.current_filter]['Experiment_Name'].tolist()
+            baseline_count = len([s for s in valid_samples if s in st.session_state.df_raw.columns])
+        else:
+            baseline_count = st.session_state.df_raw.shape[1] - 2 
+            
+        curr_count = st.session_state.df_filtered.shape[1] - 2
+        rem_count = baseline_count - curr_count
+        
+        c_status1, c_status2 = st.columns([3, 1])
+        c_status1.info(f"**Samples Status:** {curr_count} active samples | {rem_count} samples removed.")
+        
+        if c_status2.button("⏪ Undo Last Removal"):
+            if len(st.session_state.outlier_history) > 0:
+                last_state = st.session_state.outlier_history.pop()
+                st.session_state.df_filtered = last_state['df']
+                st.session_state.meta_filtered = last_state['meta']
+                st.rerun()
+            else:
+                st.warning("No previous history to undo.")
+
+        st.markdown("---")
+        use_id_filter = st.checkbox("1. Enter Sample_IDs to remove (one per line)")
+        outlier_text = st.text_area("Sample_IDs:", disabled=not use_id_filter)
+        
+        use_prot_filter = st.checkbox("2. Remove samples with < X proteins")
+        min_proteins = st.number_input("Min proteins:", min_value=0, value=0, disabled=not use_prot_filter)
         
         if st.button("Apply Filtering"):
-            to_remove = [x.strip() for x in outlier_text.split('\n') if x.strip()]
-            exp_to_remove = meta_filt[meta_filt['Sample_ID'].isin(to_remove)]['Experiment_Name'].tolist()
-            prot_counts = df_num.notna().sum()
-            low_prot_samps = prot_counts[prot_counts < min_proteins].index.tolist()
+            to_remove = []
+            exp_to_remove = []
+            low_prot_samps = []
+            
+            if use_id_filter:
+                to_remove = [x.strip() for x in outlier_text.split('\n') if x.strip()]
+                exp_to_remove = meta_filt[meta_filt['Sample_ID'].isin(to_remove)]['Experiment_Name'].tolist()
+            
+            if use_prot_filter:
+                prot_counts = df_num.notna().sum()
+                low_prot_samps = prot_counts[prot_counts < min_proteins].index.tolist()
+                
             all_to_drop = list(set(exp_to_remove + low_prot_samps))
             valid_drops = [s for s in all_to_drop if s in df_num.columns]
             
-            st.session_state.df_filtered = st.session_state.df_filtered.drop(columns=valid_drops)
-            st.session_state.meta_filtered = meta_filt[~meta_filt['Experiment_Name'].isin(valid_drops)]
-            st.success(f"Removed {len(valid_drops)} samples.")
-            st.rerun()
+            if len(valid_drops) > 0:
+                # Save to history before modifying
+                st.session_state.outlier_history.append({
+                    'df': st.session_state.df_filtered.copy(),
+                    'meta': st.session_state.meta_filtered.copy()
+                })
+                
+                st.session_state.df_filtered = st.session_state.df_filtered.drop(columns=valid_drops)
+                st.session_state.meta_filtered = meta_filt[~meta_filt['Experiment_Name'].isin(valid_drops)]
+                st.success(f"Removed {len(valid_drops)} samples.")
+                st.rerun()
+            else:
+                st.info("No matching samples found to remove based on current criteria.")
             
     if st.button("Next: Imputation", on_click=next_step, args=(3,)): pass
     st.divider()
@@ -300,7 +379,6 @@ if st.session_state.step >= 3:
         """)
         
     df_num = get_numeric_df(st.session_state.df_filtered)
-    
     mv_option = st.selectbox("Imputation Method:", ["No Imputation", "Filtering Only", "No Filtering & kNN Estimation", "Filtering & kNN Estimation"])
     
     threshold = 0
@@ -404,7 +482,7 @@ if st.session_state.step >= 4:
 # --- Section 5: UMAP & Exports ---
 if st.session_state.step >= 5:
     st.header("5. UMAP & Feature Analysis")
-    st.write("Visualize complex local structures and analyze specific protein expressions.")
+    st.write("Visualize complex local structures and analyze specific protein expressions. Selecting a specific gene will dynamically color the UMAP markers to reflect expression intensity.")
     with st.expander("Read more about UMAP vs PCA..."):
         st.markdown("""
         * **UMAP (Uniform Manifold Approximation and Projection):** A powerful non-linear dimensionality reduction technique.
@@ -422,6 +500,27 @@ if st.session_state.step >= 5:
         df_num = get_numeric_df(plot_df)
         meta_filt = st.session_state.meta_filtered
         
+        st.subheader("Feature Expression Selection")
+        gene_mode = st.radio("Select Features to Analyze and Overlay on UMAP:", ["None (Use Secondary Group Color)", "Specific Gene", "Multiple Genes (Text)"])
+        
+        target_expression = None
+        feature_name = ""
+        
+        if gene_mode == "Specific Gene":
+            gene_list = plot_df['Genes'].dropna().unique().tolist()
+            sel_gene = st.selectbox("Search/Select Gene:", gene_list)
+            if sel_gene:
+                target_expression = df_num[plot_df['Genes'] == sel_gene].mean(axis=0, skipna=True)
+                feature_name = sel_gene
+        elif gene_mode == "Multiple Genes (Text)":
+            genes_txt = st.text_area("Enter Genes (one per line):")
+            g_list = [g.strip() for g in genes_txt.split('\n') if g.strip()]
+            if len(g_list) >= 2:
+                target_expression = df_num[plot_df['Genes'].isin(g_list)].mean(axis=0, skipna=True)
+                feature_name = f"Average of {len(g_list)} Genes"
+                
+        st.markdown("---")
+        st.subheader("UMAP Plot")
         umap_a1, umap_a2, umap_a3 = st.columns(3)
         umap_alpha = umap_a1.slider("UMAP Transparency", 0.1, 1.0, 0.8, key="umap_alpha")
         umap_marker_size = umap_a2.slider("UMAP Marker Size", 4, 30, 10, key="umap_msize")
@@ -436,36 +535,31 @@ if st.session_state.step >= 5:
             umap_df['Experiment_Name'] = df_num.columns
             umap_df = umap_df.merge(meta_filt, on='Experiment_Name', how='left')
             
-            fig_umap = plot_scatter_with_borders(
-                umap_df, 'UMAP1', 'UMAP2', 
-                primary_group, secondary_group, 
-                primary_colors, secondary_colors, "UMAP Projection",
-                umap_alpha, umap_marker_size, umap_border_size
-            )
+            # If a specific feature is selected, overlay expression continuously.
+            if target_expression is not None:
+                expr_log2 = np.log2(target_expression.values + 1)
+                umap_df['Expression'] = expr_log2
+                # Drop NAs safely to plot
+                umap_df_clean = umap_df.dropna(subset=['Expression'])
+                
+                fig_umap = plot_umap_continuous(
+                    umap_df_clean, 'UMAP1', 'UMAP2', 
+                    primary_group, primary_colors, 'Expression', 
+                    f"UMAP Projection (Colored by {feature_name})",
+                    umap_alpha, umap_marker_size, umap_border_size
+                )
+            else:
+                # Default discrete secondary group coloring
+                fig_umap = plot_scatter_with_borders(
+                    umap_df, 'UMAP1', 'UMAP2', 
+                    primary_group, secondary_group, 
+                    primary_colors, secondary_colors, "UMAP Projection",
+                    umap_alpha, umap_marker_size, umap_border_size
+                )
             st.plotly_chart(fig_umap, use_container_width=True)
         
-        st.subheader("Feature Expression Analysis")
-        gene_mode = st.radio("Select Features:", ["All Features (Average)", "Specific Gene", "Multiple Genes (Text)"])
-        
-        target_expression = None
-        feature_name = ""
-        if gene_mode == "All Features (Average)":
-            target_expression = df_num.mean(axis=0, skipna=True)
-            feature_name = "Average of All Features"
-        elif gene_mode == "Specific Gene":
-            gene_list = plot_df['Genes'].dropna().unique().tolist()
-            sel_gene = st.selectbox("Search/Select Gene:", gene_list)
-            if sel_gene:
-                target_expression = df_num[plot_df['Genes'] == sel_gene].mean(axis=0, skipna=True)
-                feature_name = sel_gene
-        elif gene_mode == "Multiple Genes (Text)":
-            genes_txt = st.text_area("Enter Genes (one per line):")
-            g_list = [g.strip() for g in genes_txt.split('\n') if g.strip()]
-            if len(g_list) >= 2:
-                target_expression = df_num[plot_df['Genes'].isin(g_list)].mean(axis=0, skipna=True)
-                feature_name = f"Average of {len(g_list)} Genes"
-                
         if target_expression is not None and secondary_group != "Nil":
+            st.subheader(f"Expression Distribution for {feature_name}")
             expr_df = pd.DataFrame({'Experiment_Name': target_expression.index, 'Expression': target_expression.values})
             expr_df = expr_df.merge(meta_filt, on='Experiment_Name', how='left')
             expr_df['Log2 Expression'] = np.log2(expr_df['Expression'] + 1)
@@ -492,3 +586,13 @@ if st.session_state.step >= 5:
                 zip_file.writestr("Dataset_Normalized.csv", st.session_state.df_norm.to_csv(index=False))
                 
         st.download_button(label="📦 Download All Data ZIP", data=zip_buffer.getvalue(), file_name="SCP_Analysis_Export.zip", mime="application/zip")
+
+# ==========================================
+# FOOTER
+# ==========================================
+st.markdown("---")
+st.markdown("""
+<div style="font-size: 0.85em; color: gray; text-align: justify;">
+SCP-Analyst has been developed and is maintained by <a href="https://www.linkedin.com/in/deeptarup-biswas-039825178/" target="_blank">Dr. Deeptarup Biswas</a> at the FM Kirby Neurobiology Center, Boston Children's Hospital, and Harvard Medical School, USA. For inquiries, please contact Deeptarup.Biswas@childrens.harvard.edu. More information is available on <a href="https://www.linkedin.com/in/deeptarup-biswas-039825178/" target="_blank">Dr. Deeptarup Biswas' LinkedIn profile</a>. Disclaimer: SCP-Analyst is protected under the MIT License. The software is provided "as is", without warranty of any kind, express or implied. Users are free to use and distribute the software in accordance with the terms of the MIT License, while retaining appropriate copyright and license notices. If SCP-Analyst contributes to your research, publication, presentation, or analysis workflow, please acknowledge the tool and its developer, in the appropriate section of your work.
+</div>
+""", unsafe_allow_html=True)
