@@ -167,7 +167,7 @@ def render_umap_view(view_id, umap_df, df_num, plot_df, meta_filt, primary_group
             target_expression = df_num[plot_df['Genes'].isin(g_list)].mean(axis=0, skipna=True)
             feature_name = f"Average of {len(g_list)} Genes"
             
-    # Highlight Group Logic (Only applicable if we are using discrete group colors)
+    # Highlight Group Logic
     highlight_groups = None
     if gene_mode == "None (Use Secondary Group Color)" and secondary_group_umap != "Nil":
         sec_vals_umap = meta_filt[secondary_group_umap].dropna().unique()
@@ -193,7 +193,9 @@ def render_umap_view(view_id, umap_df, df_num, plot_df, meta_filt, primary_group
             primary_colors, umap_secondary_colors, "UMAP Projection",
             umap_alpha, umap_marker_size, umap_border_size, highlight_groups
         )
-    st.plotly_chart(fig_umap, use_container_width=True)
+        
+    # NOTE: Added key parameter here to prevent StreamlitDuplicateElementId error
+    st.plotly_chart(fig_umap, use_container_width=True, key=f"umap_plot_{view_id}")
     
     # Feature Expression Box Plot Below UMAP
     if target_expression is not None and secondary_group_umap != "Nil":
@@ -204,7 +206,9 @@ def render_umap_view(view_id, umap_df, df_num, plot_df, meta_filt, primary_group
         expr_df = expr_df.dropna(subset=['Log2 Expression'])
         
         fig_box = px.box(expr_df, x=secondary_group_umap, y='Log2 Expression', color=secondary_group_umap, color_discrete_map=umap_secondary_colors, points="all", title=f"{feature_name} by {secondary_group_umap}")
-        st.plotly_chart(fig_box, use_container_width=True)
+        
+        # NOTE: Added key parameter here to prevent StreamlitDuplicateElementId error
+        st.plotly_chart(fig_box, use_container_width=True, key=f"box_plot_{view_id}")
 
 # --- State Management ---
 if 'step' not in st.session_state: st.session_state.step = 1
@@ -424,7 +428,6 @@ if st.session_state.step >= 2:
             valid_drops = [s for s in all_to_drop if s in df_num.columns]
             
             if len(valid_drops) > 0:
-                # Save to history before modifying
                 st.session_state.outlier_history.append({
                     'df': st.session_state.df_filtered.copy(),
                     'meta': st.session_state.meta_filtered.copy()
@@ -574,7 +577,6 @@ if st.session_state.step >= 5:
         df_num = get_numeric_df(plot_df)
         meta_filt = st.session_state.meta_filtered
         
-        # Determine Secondary Group for UMAP explicitly via sidebar matching
         secondary_group_umap = secondary_group
         umap_secondary_colors = secondary_colors
         
@@ -585,7 +587,6 @@ if st.session_state.step >= 5:
         umap_marker_size = umap_a2.slider("UMAP Marker Size", 4, 30, 10, key="umap_msize")
         umap_border_size = umap_a3.slider("UMAP Border Size", 0, 8, 2, key="umap_bsize")
         
-        # Calculate Base UMAP Matrix (done exactly once)
         if df_num.shape[1] > 2:
             umap_input = temp_impute_for_dr(df_num).T
             reducer = umap.UMAP(random_state=42)
