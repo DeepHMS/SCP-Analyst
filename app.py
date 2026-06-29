@@ -73,7 +73,6 @@ def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp,
 
 def get_best_k_elbow(df_num, max_k=9):
     """Simulates an elbow plot to find the optimal k for kNN imputation."""
-    # Find rows with fewest missing values to create an approximate dense matrix
     missing_counts = df_num.isna().sum(axis=1)
     top_features = missing_counts.nsmallest(min(100, df_num.shape[0])).index
     dense_rows = df_num.loc[top_features].copy()
@@ -86,18 +85,20 @@ def get_best_k_elbow(df_num, max_k=9):
     mask = np.random.rand(*dense_rows.shape) < 0.10
     
     masked_data = dense_rows.copy()
-    masked_data.values[mask] = np.nan # MUST use .values to properly apply boolean mask to DataFrame
+    # Create a proper pandas DataFrame mask to securely assign NaNs without throwing a ValueError
+    mask_df = pd.DataFrame(mask, index=dense_rows.index, columns=dense_rows.columns)
+    masked_data[mask_df] = np.nan
     
     k_values = list(range(1, max_k + 1, 2))
     errors = []
     
-    # Extract true values as a 1D numpy array to avoid pandas mask shape issues
+    # Extract true values as a 1D numpy array
     true_vals = dense_rows.values[mask]
     
     for k in k_values:
         imputer = KNNImputer(n_neighbors=k)
         imputed_matrix = imputer.fit_transform(masked_data.T).T
-        imputed_vals = imputed_matrix[mask] # Extract 1D array of predictions
+        imputed_vals = imputed_matrix[mask] # Extract 1D array of predictions using numpy mask
         
         mse = mean_squared_error(true_vals, imputed_vals)
         errors.append(mse)
@@ -219,16 +220,14 @@ if st.session_state.step >= 2:
         st.subheader("PCA Plot")
         secondary_group = st.selectbox("Secondary Group (Fill Color)", ["Nil"] + group_cols)
         
-        # PCA UI Controls
         u1, u2, u3 = st.columns(3)
-        alpha = u1.slider("Transparency", 0.1, 1.0, 0.8)
-        marker_size = u2.slider("Marker Size", 4, 30, 12)
-        border_size = u3.slider("Marker Border Size", 0, 8, 2)
+        alpha = u1.slider("Transparency", 0.1, 1.0, 0.8, key="pca_alpha")
+        marker_size = u2.slider("Marker Size", 4, 30, 12, key="pca_msize")
+        border_size = u3.slider("Marker Border Size", 0, 8, 2, key="pca_bsize")
         
         secondary_colors = {}
         meta_filt = st.session_state.meta_filtered
         
-        # Color pickers for Secondary Group
         if secondary_group != "Nil":
             st.write(f"**Secondary Group Fill Colors ({secondary_group}):**")
             sec_vals = meta_filt[secondary_group].dropna().unique()
@@ -236,9 +235,9 @@ if st.session_state.step >= 2:
             hex_palette = px.colors.qualitative.Plotly
             for i, val in enumerate(sec_vals):
                 with c_cols[i % len(c_cols)]:
-                    secondary_colors[val] = st.color_picker(f"{str(val)}", hex_palette[i % len(hex_palette)], key=f"sec_col_{val}")
+                    secondary_colors[val] = st.color_picker(f"{str(val)}", hex_palette[i % len(hex_palette)], key=f"pca_sec_col_{val}")
         else:
-            secondary_colors['All Samples'] = st.color_picker("Marker Fill Color", "#3366CC", key="sec_col_all")
+            secondary_colors['All Samples'] = st.color_picker("Marker Fill Color", "#3366CC", key="pca_sec_col_all")
 
         df_num = get_numeric_df(st.session_state.df_filtered)
         
@@ -308,13 +307,11 @@ if st.session_state.step >= 3:
         df_mv_num = df_num.copy()
         meta_filt = st.session_state.meta_filtered
         
-        # Filtering Step
         if "Filtering" in mv_option:
             thresh_count = int((threshold / 100.0) * df_mv_num.shape[1])
             valid_mask = df_mv_num.notna().sum(axis=1) >= thresh_count
             df_mv_num = df_mv_num.loc[valid_mask]
             
-        # Estimation Step
         if "kNN" in mv_option:
             if use_group_specific and primary_group != "Nil":
                 groups = meta_filt[primary_group].unique()
@@ -344,18 +341,15 @@ if st.session_state.step >= 3:
                 imputer = KNNImputer(n_neighbors=best_k)
                 df_mv_num = pd.DataFrame(imputer.fit_transform(df_mv_num.T).T, columns=df_mv_num.columns, index=df_mv_num.index)
         
-        # Save output
         df_out = st.session_state.df_filtered.loc[df_mv_num.index, ['Protein.Group', 'Genes']].copy()
         df_out = pd.concat([df_out, df_mv_num], axis=1)
         st.session_state.df_mv = df_out
         
         print_metrics(df_mv_num, "Post-Imputation Metrics")
         
-    # Box Plots for Imputation
     if st.session_state.df_mv is not None:
         st.subheader("Distribution Visualization")
         
-        # Color Option for Box Plot
         bp_color_override = None
         if primary_group == "Nil":
             bp_color_override = st.color_picker("Select Box Plot Base Color", "#377EB8")
@@ -455,16 +449,21 @@ if st.session_state.step >= 5:
         secondary_group_umap = st.selectbox("Secondary Group for UMAP (Fill Color)", ["Nil"] + group_cols, key="umap_sec")
         
         umap_a1, umap_a2, umap_a3 = st.columns(3)
-        umap_alpha = umap_a1.slider("UMAP Transparency", 0.1, 1.0, 0.8)
-        umap_marker_size = umap_a2.slider("UMAP Marker Size", 4, 30, 10)
-        umap_border_size = umap_a3.slider("UMAP Border Size", 0, 8, 2)
+        umap_alpha = umap_a1.slider("UMAP Transparency", 0.1, 1.0, 0.8, key="umap_alpha")
+        umap_marker_size = umap_a2.slider("UMAP Marker Size", 4, 30, 10, key="umap_msize")
+        umap_border_size = umap_a3.slider("UMAP Border Size", 0, 8, 2, key="umap_bsize")
         
         umap_secondary_colors = {}
         if secondary_group_umap != "Nil":
-            sec_vals = meta_filt[secondary_group_umap].dropna().unique()
-            for val in sec_vals:
-                 # Default mapping just passing a generated palette, user can adjust if needed
-                 umap_secondary_colors[val] = px.colors.qualitative.Plotly[list(sec_vals).index(val) % len(px.colors.qualitative.Plotly)]
+            st.write(f"**Secondary Group Fill Colors ({secondary_group_umap}):**")
+            sec_vals_umap = meta_filt[secondary_group_umap].dropna().unique()
+            c_cols_umap = st.columns(min(5, len(sec_vals_umap)))
+            hex_palette = px.colors.qualitative.Plotly
+            for i, val in enumerate(sec_vals_umap):
+                with c_cols_umap[i % len(c_cols_umap)]:
+                    umap_secondary_colors[val] = st.color_picker(f"{str(val)}", hex_palette[i % len(hex_palette)], key=f"umap_sec_col_{val}")
+        else:
+            umap_secondary_colors['All Samples'] = st.color_picker("Marker Fill Color", "#3366CC", key="umap_sec_col_all")
         
         # UMAP
         if df_num.shape[1] > 2:
