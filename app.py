@@ -241,7 +241,7 @@ st.title("Single Cell Proteomics Analyst (SCP-Analyst)")
 
 st.markdown("""
 <div style='text-align: justify;'>
-Single-cell transcriptomics has revolutionized the study of biological systems at cellular resolution, providing unprecedented insights into cellular heterogeneity and function. However, transcriptomic data offer only a partial view of cellular biology. Single-cell proteomics (SCP) has emerged as a powerful complementary approach, enabling the direct measurement of proteins—the primary functional molecules within cells. Despite its immense potential, SCP data analysis remains challenging due to the need for streamlined, high-throughput, and user-friendly analytical workflows.
+Single-cell proteomics (SCP) has emerged as a powerful complementary approach, enabling the direct measurement of proteins—the primary functional molecules within cells. Despite its immense potential, SCP data analysis remains challenging due to the need for streamlined, high-throughput, and user-friendly analytical workflows.
 <br><br>
 SCP-Analyst is a robust and rapid analysis platform designed to simplify single-cell proteomics data processing. It accepts minimally modified output files from DIA-NN and FragPipe, allowing researchers to seamlessly perform quality assessment, outlier detection, data preprocessing, missing value imputation, normalization, multi-group analysis, dimensionality reduction using UMAP, and clustering within a single framework. By integrating these essential analytical steps, SCP-Analyst accelerates the transition from raw proteomics data to meaningful biological insights.
 </div>
