@@ -122,6 +122,9 @@ if 'meta_filtered' not in st.session_state: st.session_state.meta_filtered = Non
 if 'df_mv' not in st.session_state: st.session_state.df_mv = None
 if 'df_norm' not in st.session_state: st.session_state.df_norm = None
 
+if 'current_primary' not in st.session_state: st.session_state.current_primary = "Nil"
+if 'current_filter' not in st.session_state: st.session_state.current_filter = "All"
+
 # ==========================================
 # SIDEBAR SETUP
 # ==========================================
@@ -164,6 +167,31 @@ if st.session_state.meta is not None:
     group_cols = st.sidebar.multiselect("Choose Grouping Headers", potential_groups, default=potential_groups)
     
     primary_group = st.sidebar.selectbox("Primary Group (Border Color)", ["Nil"] + group_cols)
+    
+    # --- DYNAMIC PRIMARY FILTERING ---
+    primary_filter = "All"
+    if primary_group != "Nil":
+        unique_vals_p = meta[primary_group].dropna().unique()
+        primary_filter = st.sidebar.selectbox(f"Filter analysis to specific '{primary_group}':", ["All"] + list(unique_vals_p))
+        
+    # Check if user changed the filter or the primary group, if so, reset the filtered states
+    if primary_group != st.session_state.current_primary or primary_filter != st.session_state.current_filter:
+        st.session_state.current_primary = primary_group
+        st.session_state.current_filter = primary_filter
+        
+        if primary_filter != "All":
+            valid_samples = meta[meta[primary_group] == primary_filter]['Experiment_Name'].tolist()
+            valid_samples_in_data = [s for s in valid_samples if s in st.session_state.df_raw.columns]
+            st.session_state.df_filtered = pd.concat([st.session_state.df_raw[['Protein.Group', 'Genes']], st.session_state.df_raw[valid_samples_in_data]], axis=1)
+            st.session_state.meta_filtered = meta[meta['Experiment_Name'].isin(valid_samples_in_data)]
+        else:
+            st.session_state.df_filtered = st.session_state.df_raw.copy()
+            st.session_state.meta_filtered = meta.copy()
+            
+        st.session_state.df_mv = None
+        st.session_state.df_norm = None
+    # ----------------------------------
+    
     secondary_group = st.sidebar.selectbox("Secondary Group (Fill Color)", ["Nil"] + group_cols)
     
     hex_colors = ['#E41A1C', '#377EB8', '#4DAF4A', '#984EA3', '#FF7F00', '#EEEE22', '#A65628', '#F781BF', '#999999', '#636EFA', '#EF553B', '#00CC96']
@@ -177,7 +205,6 @@ if st.session_state.meta is not None:
     if secondary_group != "Nil":
         st.sidebar.markdown(f"**Colors for Secondary Group ({secondary_group})**")
         unique_vals_s = meta[secondary_group].dropna().unique()
-        # Offset colors so secondary doesn't directly match primary by default
         for i, val in enumerate(unique_vals_s):
             secondary_colors[val] = st.sidebar.color_picker(f"Fill for {str(val)}", hex_colors[(i+3) % len(hex_colors)], key=f"s_{val}")
     else:
@@ -286,7 +313,6 @@ if st.session_state.step >= 3:
         valid_mask = df_filtered_temp.notna().sum(axis=1) >= thresh_count
         df_filtered_temp = df_filtered_temp.loc[valid_mask]
 
-    # 1:1 Layout for Elbow Plot and Manual K Override
     manual_k = 5
     if "kNN" in mv_option:
         col_elbow, col_k = st.columns(2)
@@ -445,8 +471,6 @@ if st.session_state.step >= 5:
             expr_df['Log2 Expression'] = np.log2(expr_df['Expression'] + 1)
             expr_df = expr_df.dropna(subset=['Log2 Expression'])
             
-            # For feature expression across groups, X is Secondary Group, Fill is Secondary, Border is Primary.
-            # Plotly Express natively doesn't support distinct border/fill mapping directly, so we map color to Secondary Group.
             fig_box = px.box(expr_df, x=secondary_group, y='Log2 Expression', color=secondary_group, color_discrete_map=secondary_colors, points="all", title=f"{feature_name} by {secondary_group}")
             
             c1, c2 = st.columns([2, 1])
