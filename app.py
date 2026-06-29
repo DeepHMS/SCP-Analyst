@@ -37,18 +37,27 @@ def compute_tic_norm(df_num):
     df_norm = (df_num / tics) * median_tic
     return df_norm
 
-def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp, primary_colors, secondary_colors, title, alpha, marker_size, border_size):
-    """Generates scatter plots where fill=Secondary Group and border=Primary Group."""
+def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp, primary_colors, secondary_colors, title, alpha, marker_size, border_size, highlight_groups=None):
+    """Generates scatter plots where fill=Secondary Group and border=Primary Group. Supports greying out unselected."""
     fig = go.Figure()
     sec_groups = df_plot[secondary_grp].unique() if secondary_grp != "Nil" else ['All Samples']
     
     for sg in sec_groups:
         sub_df = df_plot[df_plot[secondary_grp] == sg] if secondary_grp != "Nil" else df_plot
-        line_colors = [primary_colors.get(pg, '#000000') for pg in sub_df[primary_grp]] if primary_grp != "Nil" else '#000000'
-        fill_color = secondary_colors.get(sg, '#B0B0B0') if secondary_grp != "Nil" else secondary_colors.get('All Samples', '#3366CC')
         
+        is_greyed_out = highlight_groups and len(highlight_groups) > 0 and sg not in highlight_groups
+        
+        if is_greyed_out:
+            line_colors = '#D3D3D3'
+            fill_color = '#EBEBEB'
+            current_alpha = max(0.1, alpha - 0.4) # Dim the opacity for greyed out items
+        else:
+            line_colors = [primary_colors.get(pg, '#000000') for pg in sub_df[primary_grp]] if primary_grp != "Nil" else '#000000'
+            fill_color = secondary_colors.get(sg, '#B0B0B0') if secondary_grp != "Nil" else secondary_colors.get('All Samples', '#3366CC')
+            current_alpha = alpha
+            
         fig.add_trace(go.Scatter(
-            x=sub_df[x_col], y=sub_df[y_col], mode='markers', name=str(sg), opacity=alpha,
+            x=sub_df[x_col], y=sub_df[y_col], mode='markers', name=str(sg), opacity=current_alpha,
             marker=dict(color=fill_color, line=dict(color=line_colors, width=border_size), size=marker_size),
             text=sub_df['Sample_ID']
         ))
@@ -131,6 +140,71 @@ def get_best_k_elbow_cached(df_num):
     fig = go.Figure(data=go.Scatter(x=k_values, y=errors, mode='lines+markers', marker=dict(size=8, color='#FF4B4B')))
     fig.update_layout(title="kNN Elbow Plot (RMSE vs k)", xaxis_title="k (Neighbors)", yaxis_title="Mean Squared Error", height=300, template="plotly_white")
     return int(best_k), fig
+
+# --- Modular UMAP View Renderer ---
+def render_umap_view(view_id, umap_df, df_num, plot_df, meta_filt, primary_group, secondary_group_umap, primary_colors, umap_secondary_colors, umap_alpha, umap_marker_size, umap_border_size):
+    st.subheader(f"Feature Selection (View {view_id})")
+    gene_mode = st.radio(f"Select Features to Overlay:", 
+        ["None (Use Secondary Group Color)", "All Features (Intensity Gradient)", "Specific Gene", "Multiple Genes (Text)"], 
+        key=f"gmode_{view_id}")
+    
+    target_expression = None
+    feature_name = ""
+    
+    if gene_mode == "All Features (Intensity Gradient)":
+        target_expression = df_num.mean(axis=0, skipna=True)
+        feature_name = "Average of All Features"
+    elif gene_mode == "Specific Gene":
+        gene_list = plot_df['Genes'].dropna().unique().tolist()
+        sel_gene = st.selectbox(f"Search/Select Gene:", gene_list, key=f"sgene_{view_id}")
+        if sel_gene:
+            target_expression = df_num[plot_df['Genes'] == sel_gene].mean(axis=0, skipna=True)
+            feature_name = sel_gene
+    elif gene_mode == "Multiple Genes (Text)":
+        genes_txt = st.text_area(f"Enter Genes (one per line):", key=f"mgene_{view_id}")
+        g_list = [g.strip() for g in genes_txt.split('\n') if g.strip()]
+        if len(g_list) >= 2:
+            target_expression = df_num[plot_df['Genes'].isin(g_list)].mean(axis=0, skipna=True)
+            feature_name = f"Average of {len(g_list)} Genes"
+            
+    # Highlight Group Logic (Only applicable if we are using discrete group colors)
+    highlight_groups = None
+    if gene_mode == "None (Use Secondary Group Color)" and secondary_group_umap != "Nil":
+        sec_vals_umap = meta_filt[secondary_group_umap].dropna().unique()
+        highlight_groups = st.multiselect(f"Highlight Specific '{secondary_group_umap}' (Others turn grey):", sec_vals_umap, default=[], key=f"hl_{view_id}")
+            
+    # UMAP Plot Logic
+    if target_expression is not None:
+        expr_log2 = np.log2(target_expression.values + 1)
+        umap_df_local = umap_df.copy()
+        umap_df_local['Expression'] = expr_log2
+        umap_df_clean = umap_df_local.dropna(subset=['Expression'])
+        
+        fig_umap = plot_umap_continuous(
+            umap_df_clean, 'UMAP1', 'UMAP2', 
+            primary_group, primary_colors, 'Expression', 
+            f"UMAP Projection (Colored by {feature_name})",
+            umap_alpha, umap_marker_size, umap_border_size
+        )
+    else:
+        fig_umap = plot_scatter_with_borders(
+            umap_df, 'UMAP1', 'UMAP2', 
+            primary_group, secondary_group_umap, 
+            primary_colors, umap_secondary_colors, "UMAP Projection",
+            umap_alpha, umap_marker_size, umap_border_size, highlight_groups
+        )
+    st.plotly_chart(fig_umap, use_container_width=True)
+    
+    # Feature Expression Box Plot Below UMAP
+    if target_expression is not None and secondary_group_umap != "Nil":
+        st.markdown(f"**Expression Distribution for {feature_name}**")
+        expr_df = pd.DataFrame({'Experiment_Name': target_expression.index, 'Expression': target_expression.values})
+        expr_df = expr_df.merge(meta_filt, on='Experiment_Name', how='left')
+        expr_df['Log2 Expression'] = np.log2(expr_df['Expression'] + 1)
+        expr_df = expr_df.dropna(subset=['Log2 Expression'])
+        
+        fig_box = px.box(expr_df, x=secondary_group_umap, y='Log2 Expression', color=secondary_group_umap, color_discrete_map=umap_secondary_colors, points="all", title=f"{feature_name} by {secondary_group_umap}")
+        st.plotly_chart(fig_box, use_container_width=True)
 
 # --- State Management ---
 if 'step' not in st.session_state: st.session_state.step = 1
@@ -482,7 +556,7 @@ if st.session_state.step >= 4:
 # --- Section 5: UMAP & Exports ---
 if st.session_state.step >= 5:
     st.header("5. UMAP & Feature Analysis")
-    st.write("Visualize complex local structures and analyze specific protein expressions. Selecting a specific gene will dynamically color the UMAP markers to reflect expression intensity.")
+    st.write("Visualize complex local structures and analyze specific protein expressions. The dual-view setup allows you to seamlessly compare different marker expressions side-by-side.")
     with st.expander("Read more about UMAP vs PCA..."):
         st.markdown("""
         * **UMAP (Uniform Manifold Approximation and Projection):** A powerful non-linear dimensionality reduction technique.
@@ -500,32 +574,18 @@ if st.session_state.step >= 5:
         df_num = get_numeric_df(plot_df)
         meta_filt = st.session_state.meta_filtered
         
-        st.subheader("Feature Expression Selection")
-        gene_mode = st.radio("Select Features to Analyze and Overlay on UMAP:", ["None (Use Secondary Group Color)", "Specific Gene", "Multiple Genes (Text)"])
+        # Determine Secondary Group for UMAP explicitly via sidebar matching
+        secondary_group_umap = secondary_group
+        umap_secondary_colors = secondary_colors
         
-        target_expression = None
-        feature_name = ""
-        
-        if gene_mode == "Specific Gene":
-            gene_list = plot_df['Genes'].dropna().unique().tolist()
-            sel_gene = st.selectbox("Search/Select Gene:", gene_list)
-            if sel_gene:
-                target_expression = df_num[plot_df['Genes'] == sel_gene].mean(axis=0, skipna=True)
-                feature_name = sel_gene
-        elif gene_mode == "Multiple Genes (Text)":
-            genes_txt = st.text_area("Enter Genes (one per line):")
-            g_list = [g.strip() for g in genes_txt.split('\n') if g.strip()]
-            if len(g_list) >= 2:
-                target_expression = df_num[plot_df['Genes'].isin(g_list)].mean(axis=0, skipna=True)
-                feature_name = f"Average of {len(g_list)} Genes"
-                
         st.markdown("---")
-        st.subheader("UMAP Plot")
+        st.subheader("UMAP Global Plot Controls")
         umap_a1, umap_a2, umap_a3 = st.columns(3)
         umap_alpha = umap_a1.slider("UMAP Transparency", 0.1, 1.0, 0.8, key="umap_alpha")
         umap_marker_size = umap_a2.slider("UMAP Marker Size", 4, 30, 10, key="umap_msize")
         umap_border_size = umap_a3.slider("UMAP Border Size", 0, 8, 2, key="umap_bsize")
         
+        # Calculate Base UMAP Matrix (done exactly once)
         if df_num.shape[1] > 2:
             umap_input = temp_impute_for_dr(df_num).T
             reducer = umap.UMAP(random_state=42)
@@ -535,43 +595,14 @@ if st.session_state.step >= 5:
             umap_df['Experiment_Name'] = df_num.columns
             umap_df = umap_df.merge(meta_filt, on='Experiment_Name', how='left')
             
-            # If a specific feature is selected, overlay expression continuously.
-            if target_expression is not None:
-                expr_log2 = np.log2(target_expression.values + 1)
-                umap_df['Expression'] = expr_log2
-                # Drop NAs safely to plot
-                umap_df_clean = umap_df.dropna(subset=['Expression'])
+            # --- Side-by-Side UMAP Dual View ---
+            u_col1, u_col2 = st.columns(2)
+            
+            with u_col1:
+                render_umap_view(1, umap_df, df_num, plot_df, meta_filt, primary_group, secondary_group_umap, primary_colors, umap_secondary_colors, umap_alpha, umap_marker_size, umap_border_size)
                 
-                fig_umap = plot_umap_continuous(
-                    umap_df_clean, 'UMAP1', 'UMAP2', 
-                    primary_group, primary_colors, 'Expression', 
-                    f"UMAP Projection (Colored by {feature_name})",
-                    umap_alpha, umap_marker_size, umap_border_size
-                )
-            else:
-                # Default discrete secondary group coloring
-                fig_umap = plot_scatter_with_borders(
-                    umap_df, 'UMAP1', 'UMAP2', 
-                    primary_group, secondary_group, 
-                    primary_colors, secondary_colors, "UMAP Projection",
-                    umap_alpha, umap_marker_size, umap_border_size
-                )
-            st.plotly_chart(fig_umap, use_container_width=True)
-        
-        if target_expression is not None and secondary_group != "Nil":
-            st.subheader(f"Expression Distribution for {feature_name}")
-            expr_df = pd.DataFrame({'Experiment_Name': target_expression.index, 'Expression': target_expression.values})
-            expr_df = expr_df.merge(meta_filt, on='Experiment_Name', how='left')
-            expr_df['Log2 Expression'] = np.log2(expr_df['Expression'] + 1)
-            expr_df = expr_df.dropna(subset=['Log2 Expression'])
-            
-            fig_box = px.box(expr_df, x=secondary_group, y='Log2 Expression', color=secondary_group, color_discrete_map=secondary_colors, points="all", title=f"{feature_name} by {secondary_group}")
-            
-            c1, c2 = st.columns([2, 1])
-            c1.plotly_chart(fig_box, use_container_width=True)
-            with c2:
-                st.write("**Frequency Table (Non-Missing):**")
-                st.dataframe(expr_df[secondary_group].value_counts().reset_index().rename(columns={'index': secondary_group, secondary_group: 'Count'}))
+            with u_col2:
+                render_umap_view(2, umap_df, df_num, plot_df, meta_filt, primary_group, secondary_group_umap, primary_colors, umap_secondary_colors, umap_alpha, umap_marker_size, umap_border_size)
 
     st.divider()
     if st.button("Generate Download Package"):
