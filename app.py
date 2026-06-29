@@ -593,6 +593,10 @@ if st.session_state.step >= 5:
 st.markdown("---")
 st.markdown("""
 <div style="font-size: 0.85em; color: gray; text-align: justify;">
-SCP-Analyst has been developed and is maintained by <a href="https://www.linkedin.com/in/deeptarup-biswas-039825178/" target="_blank">Dr. Deeptarup Biswas</a> at the FM Kirby Neurobiology Center, Boston Children's Hospital, and Harvard Medical School, USA. For inquiries, please contact Deeptarup.Biswas@childrens.harvard.edu. Disclaimer: SCP-Analyst is protected under the MIT License. The software is provided "as is", without warranty of any kind, express or implied. Users are free to use and distribute the software in accordance with the terms of the MIT License, while retaining appropriate copyright and license notices. If SCP-Analyst contributes to your research, publication, presentation, or analysis workflow, please acknowledge the tool and its developer, in the appropriate section of your work.
+SCP-Analyst has been developed and is maintained by <a href="https://www.linkedin.com/in/deeptarup-biswas-039825178/" target="_blank">Dr. Deeptarup Biswas</a>, FM Kirby Neurobiology Center, Boston Children's Hospital, and Harvard Medical School, USA. For inquiries, please contact Deeptarup.Biswas@childrens.harvard.edu. 
+<br><br>
+Disclaimer: SCP-Analyst is protected under the MIT License. The software is provided "as is", without warranty of any kind, express or implied. Users are free to use and distribute the software in accordance with the terms of the MIT License, while retaining appropriate copyright and license notices. 
+<br><br>
+Reference: If SCP-Analyst contributes to your research, publication, presentation, or analysis workflow, please acknowledge the tool and its developer, in the appropriate section of your work.
 </div>
 """, unsafe_allow_html=True)
