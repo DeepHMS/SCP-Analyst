@@ -183,10 +183,16 @@ if st.session_state.meta is not None:
             st.session_state.df_filtered = st.session_state.df_raw.copy()
             st.session_state.meta_filtered = meta.copy()
             
-        color_palette = px.colors.qualitative.Set1
+        # Hardcoded hex list to prevent Streamlit exception
+        hex_colors = [
+            '#E41A1C', '#377EB8', '#4DAF4A', '#984EA3', '#FF7F00', 
+            '#EEEE22', '#A65628', '#F781BF', '#999999', '#636EFA', 
+            '#EF553B', '#00CC96', '#AB63FA', '#FFA15A'
+        ]
+        
         for i, val in enumerate(unique_vals):
-            default_color = color_palette[i % len(color_palette)]
-            primary_colors[val] = st.sidebar.color_picker(f"Color for {val}", default_color)
+            default_color = hex_colors[i % len(hex_colors)]
+            primary_colors[val] = st.sidebar.color_picker(f"Color for {str(val)}", default_color)
 
 # ==========================================
 # MAIN PAGE
