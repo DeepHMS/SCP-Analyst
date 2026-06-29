@@ -37,35 +37,33 @@ def compute_tic_norm(df_num):
     df_norm = (df_num / tics) * median_tic
     return df_norm
 
-def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp, primary_colors, title):
+def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp, primary_colors, secondary_colors, title, alpha, marker_size, border_size):
     """Generates scatter plots where fill=Secondary Group and border=Primary Group."""
     fig = go.Figure()
     
     sec_groups = df_plot[secondary_grp].unique() if secondary_grp != "Nil" else ['All Samples']
     
-    # Use Plotly's discrete color sequence
-    color_seq = px.colors.qualitative.Plotly
-    
-    for i, sg in enumerate(sec_groups):
+    for sg in sec_groups:
         sub_df = df_plot[df_plot[secondary_grp] == sg] if secondary_grp != "Nil" else df_plot
         
         # Border colors based on Primary Group
         if primary_grp != "Nil":
             line_colors = [primary_colors.get(pg, '#000000') for pg in sub_df[primary_grp]]
         else:
-            line_colors = 'black'
+            line_colors = '#000000'
             
         # Fill colors based on Secondary Group
-        fill_color = color_seq[i % len(color_seq)] if secondary_grp != "Nil" else 'lightgrey'
+        fill_color = secondary_colors.get(sg, '#B0B0B0') if secondary_grp != "Nil" else secondary_colors.get('All Samples', '#3366CC')
         
         fig.add_trace(go.Scatter(
             x=sub_df[x_col], y=sub_df[y_col],
             mode='markers',
             name=str(sg),
+            opacity=alpha,
             marker=dict(
                 color=fill_color,
-                line=dict(color=line_colors, width=2.5),
-                size=10
+                line=dict(color=line_colors, width=border_size),
+                size=marker_size
             ),
             text=sub_df['Sample_ID']
         ))
@@ -75,27 +73,33 @@ def plot_scatter_with_borders(df_plot, x_col, y_col, primary_grp, secondary_grp,
 
 def get_best_k_elbow(df_num, max_k=9):
     """Simulates an elbow plot to find the optimal k for kNN imputation."""
-    # Find rows with fewest missing values to create a complete reference matrix
+    # Find rows with fewest missing values to create an approximate dense matrix
     missing_counts = df_num.isna().sum(axis=1)
-    dense_rows = df_num.loc[missing_counts.nsmallest(min(50, df_num.shape[0])).index].dropna(axis=1)
+    top_features = missing_counts.nsmallest(min(100, df_num.shape[0])).index
+    dense_rows = df_num.loc[top_features].copy()
     
-    if dense_rows.shape[1] < 5:
-        # Fallback if dataset is entirely sparse
-        return 5, None, None
-        
+    # Impute row-wise medians just to establish a complete "ground truth" reference for testing K
+    dense_rows = dense_rows.apply(lambda row: row.fillna(row.median()), axis=1).fillna(0)
+    
     # Introduce 10% artificial missingness
     np.random.seed(42)
     mask = np.random.rand(*dense_rows.shape) < 0.10
+    
     masked_data = dense_rows.copy()
-    masked_data[mask] = np.nan
+    masked_data.values[mask] = np.nan # MUST use .values to properly apply boolean mask to DataFrame
     
     k_values = list(range(1, max_k + 1, 2))
     errors = []
     
+    # Extract true values as a 1D numpy array to avoid pandas mask shape issues
+    true_vals = dense_rows.values[mask]
+    
     for k in k_values:
         imputer = KNNImputer(n_neighbors=k)
-        imputed = imputer.fit_transform(masked_data.T).T
-        mse = mean_squared_error(dense_rows[mask], imputed[mask])
+        imputed_matrix = imputer.fit_transform(masked_data.T).T
+        imputed_vals = imputed_matrix[mask] # Extract 1D array of predictions
+        
+        mse = mean_squared_error(true_vals, imputed_vals)
         errors.append(mse)
         
     best_k = k_values[np.argmin(errors)]
@@ -136,7 +140,6 @@ if data_file and meta_file:
         df = pd.read_csv(data_file, na_values=["", "NA", "NaN", " "])
         meta = pd.read_csv(meta_file)
         
-        # Validation
         if 'Protein.Group' not in df.columns or 'Genes' not in df.columns:
             st.sidebar.error("Dataset must contain 'Protein.Group' and 'Genes'.")
         elif 'Experiment_Name' not in meta.columns or 'Sample_ID' not in meta.columns:
@@ -172,7 +175,6 @@ if st.session_state.meta is not None:
         
         primary_filter = st.sidebar.selectbox("Filter analysis to specific Primary Group value:", ["All"] + list(unique_vals))
         
-        # Apply primary filter globally to the current active states if changed
         if primary_filter != "All":
             valid_samples = meta[meta[primary_group] == primary_filter]['Experiment_Name'].tolist()
             valid_samples_in_data = [s for s in valid_samples if s in st.session_state.df_raw.columns]
@@ -183,7 +185,6 @@ if st.session_state.meta is not None:
             st.session_state.df_filtered = st.session_state.df_raw.copy()
             st.session_state.meta_filtered = meta.copy()
             
-        # Hardcoded hex list to prevent Streamlit exception
         hex_colors = [
             '#E41A1C', '#377EB8', '#4DAF4A', '#984EA3', '#FF7F00', 
             '#EEEE22', '#A65628', '#F781BF', '#999999', '#636EFA', 
@@ -218,8 +219,28 @@ if st.session_state.step >= 2:
         st.subheader("PCA Plot")
         secondary_group = st.selectbox("Secondary Group (Fill Color)", ["Nil"] + group_cols)
         
-        df_num = get_numeric_df(st.session_state.df_filtered)
+        # PCA UI Controls
+        u1, u2, u3 = st.columns(3)
+        alpha = u1.slider("Transparency", 0.1, 1.0, 0.8)
+        marker_size = u2.slider("Marker Size", 4, 30, 12)
+        border_size = u3.slider("Marker Border Size", 0, 8, 2)
+        
+        secondary_colors = {}
         meta_filt = st.session_state.meta_filtered
+        
+        # Color pickers for Secondary Group
+        if secondary_group != "Nil":
+            st.write(f"**Secondary Group Fill Colors ({secondary_group}):**")
+            sec_vals = meta_filt[secondary_group].dropna().unique()
+            c_cols = st.columns(min(5, len(sec_vals)))
+            hex_palette = px.colors.qualitative.Plotly
+            for i, val in enumerate(sec_vals):
+                with c_cols[i % len(c_cols)]:
+                    secondary_colors[val] = st.color_picker(f"{str(val)}", hex_palette[i % len(hex_palette)], key=f"sec_col_{val}")
+        else:
+            secondary_colors['All Samples'] = st.color_picker("Marker Fill Color", "#3366CC", key="sec_col_all")
+
+        df_num = get_numeric_df(st.session_state.df_filtered)
         
         if df_num.shape[1] > 2:
             df_pca_input = temp_impute_for_dr(df_num).T
@@ -234,10 +255,10 @@ if st.session_state.step >= 2:
                 pca_df, 
                 pca_df.columns[0], pca_df.columns[1], 
                 primary_group, secondary_group, 
-                primary_colors, "PCA Projection"
+                primary_colors, secondary_colors, "PCA Projection",
+                alpha, marker_size, border_size
             )
             st.plotly_chart(fig_pca, use_container_width=True)
-            st.caption("Note: PCA requires a complete matrix. Temporary median-imputation was used algorithmically to plot this, but underlying dataset blanks remain.")
 
     with col2:
         st.subheader("Remove Outliers")
@@ -296,7 +317,6 @@ if st.session_state.step >= 3:
         # Estimation Step
         if "kNN" in mv_option:
             if use_group_specific and primary_group != "Nil":
-                # Group Specific Imputation
                 groups = meta_filt[primary_group].unique()
                 imputed_parts = []
                 for g in groups:
@@ -314,9 +334,8 @@ if st.session_state.step >= 3:
                     sub_imp = pd.DataFrame(imputer.fit_transform(sub_df.T).T, columns=sub_df.columns, index=sub_df.index)
                     imputed_parts.append(sub_imp)
                 
-                df_mv_num = pd.concat(imputed_parts, axis=1)[df_mv_num.columns] # restore order
+                df_mv_num = pd.concat(imputed_parts, axis=1)[df_mv_num.columns]
             else:
-                # Global Imputation
                 st.write("Calculating Global Elbow...")
                 best_k, fig, _ = get_best_k_elbow(df_mv_num)
                 if fig: st.plotly_chart(fig, use_container_width=False)
@@ -334,16 +353,25 @@ if st.session_state.step >= 3:
         
     # Box Plots for Imputation
     if st.session_state.df_mv is not None:
+        st.subheader("Distribution Visualization")
+        
+        # Color Option for Box Plot
+        bp_color_override = None
+        if primary_group == "Nil":
+            bp_color_override = st.color_picker("Select Box Plot Base Color", "#377EB8")
+        
         n_groups = len(st.session_state.meta_filtered[primary_group].unique()) if primary_group != "Nil" else 1
         
         def plot_box(data_matrix, title):
             log_data = np.log2(data_matrix + 1)
-            plot_samps = log_data.columns[:min(30, len(log_data.columns))] # limit for performance
+            plot_samps = log_data.columns[:min(30, len(log_data.columns))] 
             melted = log_data[plot_samps].melt(var_name="Experiment_Name", value_name="Log2 Intensity")
             melted = melted.merge(st.session_state.meta_filtered, on="Experiment_Name", how="left")
             
-            color_arg = primary_group if primary_group != "Nil" else None
-            return px.box(melted, x="Sample_ID", y="Log2 Intensity", color=color_arg, title=title)
+            if primary_group != "Nil":
+                return px.box(melted, x="Sample_ID", y="Log2 Intensity", color=primary_group, color_discrete_map=primary_colors, title=title)
+            else:
+                return px.box(melted, x="Sample_ID", y="Log2 Intensity", color_discrete_sequence=[bp_color_override], title=title)
             
         fig_raw = plot_box(df_num, "Raw Data")
         fig_mv = plot_box(get_numeric_df(st.session_state.df_mv), "MV Processed Data")
@@ -376,6 +404,11 @@ if st.session_state.step >= 4:
         print_metrics(df_norm_num, "Post-Normalization Metrics")
         
     if st.session_state.df_norm is not None:
+        
+        bp_color_override_norm = None
+        if primary_group == "Nil":
+            bp_color_override_norm = st.color_picker("Select Box Plot Base Color (Norm)", "#4DAF4A")
+            
         n_groups = len(st.session_state.meta_filtered[primary_group].unique()) if primary_group != "Nil" else 1
         
         def plot_norm_box(data_matrix, title):
@@ -383,8 +416,11 @@ if st.session_state.step >= 4:
             plot_samps = log_data.columns[:min(30, len(log_data.columns))]
             melted = log_data[plot_samps].melt(var_name="Experiment_Name", value_name="Log2 Intensity")
             melted = melted.merge(st.session_state.meta_filtered, on="Experiment_Name", how="left")
-            color_arg = primary_group if primary_group != "Nil" else None
-            return px.box(melted, x="Sample_ID", y="Log2 Intensity", color=color_arg, title=title)
+            
+            if primary_group != "Nil":
+                return px.box(melted, x="Sample_ID", y="Log2 Intensity", color=primary_group, color_discrete_map=primary_colors, title=title)
+            else:
+                return px.box(melted, x="Sample_ID", y="Log2 Intensity", color_discrete_sequence=[bp_color_override_norm], title=title)
             
         fig_pre = plot_norm_box(get_numeric_df(target_df), "Pre-Normalization")
         fig_post = plot_norm_box(get_numeric_df(st.session_state.df_norm), "Post-Normalization")
@@ -418,6 +454,18 @@ if st.session_state.step >= 5:
         
         secondary_group_umap = st.selectbox("Secondary Group for UMAP (Fill Color)", ["Nil"] + group_cols, key="umap_sec")
         
+        umap_a1, umap_a2, umap_a3 = st.columns(3)
+        umap_alpha = umap_a1.slider("UMAP Transparency", 0.1, 1.0, 0.8)
+        umap_marker_size = umap_a2.slider("UMAP Marker Size", 4, 30, 10)
+        umap_border_size = umap_a3.slider("UMAP Border Size", 0, 8, 2)
+        
+        umap_secondary_colors = {}
+        if secondary_group_umap != "Nil":
+            sec_vals = meta_filt[secondary_group_umap].dropna().unique()
+            for val in sec_vals:
+                 # Default mapping just passing a generated palette, user can adjust if needed
+                 umap_secondary_colors[val] = px.colors.qualitative.Plotly[list(sec_vals).index(val) % len(px.colors.qualitative.Plotly)]
+        
         # UMAP
         if df_num.shape[1] > 2:
             umap_input = temp_impute_for_dr(df_num).T
@@ -431,7 +479,8 @@ if st.session_state.step >= 5:
             fig_umap = plot_scatter_with_borders(
                 umap_df, 'UMAP1', 'UMAP2', 
                 primary_group, secondary_group_umap, 
-                primary_colors, "UMAP Projection"
+                primary_colors, umap_secondary_colors, "UMAP Projection",
+                umap_alpha, umap_marker_size, umap_border_size
             )
             st.plotly_chart(fig_umap, use_container_width=True)
         
@@ -463,7 +512,7 @@ if st.session_state.step >= 5:
             expr_df = expr_df.dropna(subset=['Log2 Expression'])
             
             color_arg = primary_group
-            fig_box = px.box(expr_df, x=primary_group, y='Log2 Expression', color=color_arg, points="all", title=f"{feature_name} by {primary_group}")
+            fig_box = px.box(expr_df, x=primary_group, y='Log2 Expression', color=color_arg, color_discrete_map=primary_colors, points="all", title=f"{feature_name} by {primary_group}")
             
             # 2:1 Layout
             c1, c2 = st.columns([2, 1])
