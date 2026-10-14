@@ -45,11 +45,4 @@ SCP-Analyst requires two `.csv` files to function:
     * Must contain a `Sample_ID` column (A shorter name used for plot labeling).
     * Any additional columns will automatically be detected as grouping variables (e.g., Batch, Cell Type, Day, Treatment) and can be configured as Continuous or Discrete data types.
 
-## 💻 Local Installation
 
-If you prefer to run SCP-Analyst locally rather than using the hosted cloud version, follow these steps:
-
-1. **Clone the repository:**
-   ```bash
-   git clone [https://github.com/yourusername/scp-analyst.git](https://github.com/yourusername/scp-analyst.git)
-   cd scp-analyst
