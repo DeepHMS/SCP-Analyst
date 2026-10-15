@@ -1,7 +1,7 @@
 <div align="center">
   <img src="logo.png" alt="SCP-Analyst Logo" width="200">
   
-  # 🔬 SCP-Analyst
+  # SCP-Analyst
   **Single Cell Proteomics Data Analysis Platform**
   
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
@@ -42,3 +42,9 @@ SCP-Analyst requires two standard `.csv` files to function:
    * Must contain an `Experiment_Name` column *(This must exactly match the sample column headers in your dataset file).*
    * Must contain a `Sample_ID` column *(A shorter name used for plot labeling).*
    * Any additional columns will automatically be detected as grouping variables (e.g., Batch, Cell Type, Day, Treatment) to be used in dimensionality reduction and PLS-DA.
+
+## 👨‍🔬 Authors & Acknowledgements
+
+**SCP-Analyst** has been developed and is maintained by **Dr. Deeptarup Biswas**, Steen2 Lab, Boston Children's Hospital, USA. This work is supported by the NextGen Accelerator Grants 2025, issued by the Cell Discovery Network.
+* **Contact:** [Deeptarup.Biswas@childrens.harvard.edu](mailto:Deeptarup.Biswas@childrens.harvard.edu)
+* **Dataset & More Info:** [View on GitHub](https://github.com/DeepHMS/SCP-Analyst)
