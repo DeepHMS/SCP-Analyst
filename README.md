@@ -31,8 +31,10 @@ Single-cell transcriptomics has revolutionized the study of biological systems a
 - 📦 **Comprehensive Export:** Download a structured `.zip` archive containing your fully processed datasets, UMAP/PCA coordinates, high-resolution PNGs, and interactive HTML plots for immediate use in publications.
 
 <div align="center">
-  <img src="SCP_Analyst_Data.png" alt="SCP-Analyst Logo" width="200">
-  
+  <img src="The SCP-Analyst graphical user interface and analytical workflow" width="1000">
+</div>
+
+<br>
 ## 📥 Data Requirements
 
 SCP-Analyst requires two standard `.csv` files to function:
