@@ -31,7 +31,7 @@ Single-cell transcriptomics has revolutionized the study of biological systems a
 - 📦 **Comprehensive Export:** Download a structured `.zip` archive containing your fully processed datasets, UMAP/PCA coordinates, high-resolution PNGs, and interactive HTML plots for immediate use in publications.
 
 <div align="center">
-  <img src="SCP_Analyst_Data.jpg" alt="SCP-Analyst Interface" width="1000">
+  <img src="SCP_Analyst_Data.png" alt="SCP-Analyst Interface" width="1000">
 </div>
 
 **Figure 1: The SCP-Analyst graphical user interface and analytical workflow.** The platform provides a streamlined, interactive environment for single-cell proteomics data analysis. The interface is divided into a centralized configuration sidebar (left) for seamless data ingestion and parameter tuning, and a primary visualization workspace (right) for dynamic data assessment, dimensionality reduction (UMAP, PCA), and feature extraction (PLS-DA).
