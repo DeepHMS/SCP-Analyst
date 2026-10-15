@@ -1,9 +1,0 @@
-streamlit
-pandas
-numpy
-scipy
-scikit-learn
-plotly
-seaborn
-matplotlib
-umap-learn
