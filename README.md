@@ -30,6 +30,9 @@ Single-cell transcriptomics has revolutionized the study of biological systems a
 - 🎯 **PLS-DA & VIP Feature Extraction:** Perform Partial Least Squares Discriminant Analysis (PLS-DA) and dynamically extract the top driving features (mapped to Gene names) using Variable Importance in Projection (VIP) scores.
 - 📦 **Comprehensive Export:** Download a structured `.zip` archive containing your fully processed datasets, UMAP/PCA coordinates, high-resolution PNGs, and interactive HTML plots for immediate use in publications.
 
+<div align="center">
+  <img src="SCP_Analyst_Data.png" alt="SCP-Analyst Logo" width="200">
+  
 ## 📥 Data Requirements
 
 SCP-Analyst requires two standard `.csv` files to function:
