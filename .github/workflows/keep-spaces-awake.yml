@@ -42,15 +42,16 @@ jobs:
                   hint = ("token missing or invalid" if "401" in msg else
                           "Space name not found, or the token cannot see it" if "404" in msg else
                           "token lacks permission for this Space" if "403" in msg else "see message")
-                  print(f"{sid}: could not read status ({hint}). Will still visit the app.\n  {msg[:300]}")
+                  print(f"{sid}: could not read status ({hint}). Will still visit the app.")
+                  print("  " + msg[:300])
               if stage in ("SLEEPING", "STOPPED"):
                   try:
                       api.restart_space(sid)
-                      print(f"{sid}: asleep -> restart requested")
+                      print(f"{sid}: asleep, restart requested")
                   except Exception as e:
-                      print(f"{sid}: restart failed - the token needs Write access ({str(e)[:200]})")
+                      print(f"{sid}: restart failed, the token needs Write access ({str(e)[:200]})")
               elif stage == "PAUSED":
-                  print(f"{sid}: paused by its owner - left alone")
+                  print(f"{sid}: paused by its owner, left alone")
                   continue
               owner, name = sid.split("/", 1)
               url = "https://" + re.sub(r"[^a-z0-9]+", "-", f"{owner}-{name}".lower()) + ".hf.space/"
@@ -58,5 +59,15 @@ jobs:
               for attempt in range(6):
                   try:
                       r = requests.get(url, timeout=60)
-                      print(f"{sid}: {url} -> HTTP {r.status_code}")
-                      if r.status_code
+                      print(f"{sid}: {url} HTTP {r.status_code}")
+                      if r.status_code // 100 in (2, 3, 4):
+                          ok = True
+                          break
+                  except Exception as e:
+                      print(f"{sid}: visit failed ({e})")
+                  time.sleep(45)
+              if not ok:
+                  visit_failed = True
+          sys.exit(1 if visit_failed else 0)
+          PY
+      - uses: liskin/gh-workflow-keepalive@v1.2.1
