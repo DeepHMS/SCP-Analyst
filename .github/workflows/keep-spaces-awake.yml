@@ -1,0 +1,61 @@
+# Keeps the SCP-Analyst Hugging Face Space from sleeping.
+# Every 6 hours: checks the Space, wakes it if asleep, then visits the app.
+name: Keep SCP-Analyst awake
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"      # 00:23, 06:23, 12:23, 18:23 UTC
+  workflow_dispatch:            # run by hand from the Actions tab
+
+permissions:
+  actions: write                # lets the last step stop GitHub disabling this schedule
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q huggingface_hub requests
+      - name: Wake and visit SCP-Analyst
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SPACES: ${{ vars.KEEPALIVE_SPACES || 'DeepBiswas/SCP-Analyst_v1' }}
+        run: |
+          python - <<'PY'
+          import os, re, sys, time, requests
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ.get("HF_TOKEN") or None)
+          spaces = [s.strip() for s in os.environ["SPACES"].split(",") if s.strip()]
+          failed = False
+          for sid in spaces:
+              try:
+                  rt = api.get_space_runtime(sid)
+                  stage = str(rt.raw.get("stage") or rt.stage)
+              except Exception as e:
+                  print(f"{sid}: could not read status ({e})"); failed = True; continue
+              print(f"{sid}: {stage}")
+              if stage in ("SLEEPING", "STOPPED"):
+                  try:
+                      api.restart_space(sid)
+                      print(f"{sid}: asleep -> restart requested")
+                  except Exception as e:
+                      print(f"{sid}: restart failed ({e}); check that HF_TOKEN has write access"); failed = True
+              elif stage == "PAUSED":
+                  print(f"{sid}: paused by its owner - left alone")
+                  continue
+              owner, name = sid.split("/", 1)
+              url = "https://" + re.sub(r"[^a-z0-9]+", "-", f"{owner}-{name}".lower()) + ".hf.space/"
+              for attempt in range(6):          # allow up to ~5 minutes for a wake-up
+                  try:
+                      r = requests.get(url, timeout=60)
+                      print(f"{sid}: {url} -> HTTP {r.status_code}")
+                      if r.status_code < 500:
+                          break
+                  except Exception as e:
+                      print(f"{sid}: visit failed ({e})")
+                  time.sleep(45)
+          sys.exit(1 if failed else 0)
+          PY
+      - uses: liskin/gh-workflow-keepalive@v1.2.1
